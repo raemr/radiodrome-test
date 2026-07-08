@@ -29,6 +29,7 @@ class SimResult:
     target_hist: np.ndarray
     pursuer_hist: np.ndarray
     times: np.ndarray
+    distances: np.ndarray  # pursuer-target separation at each step
     caught: bool
     catch_time: float
 
@@ -65,11 +66,15 @@ def simulate(config: SimConfig = SimConfig()) -> SimResult:
         t += config.dt
         times.append(t)
 
+    target_hist = np.array(T_hist)
+    pursuer_hist = np.array(P_hist)
+
     caught = np.linalg.norm(T - P) <= config.catch_radius
     return SimResult(
-        target_hist=np.array(T_hist),
-        pursuer_hist=np.array(P_hist),
+        target_hist=target_hist,
+        pursuer_hist=pursuer_hist,
         times=np.array(times),
+        distances=np.linalg.norm(target_hist - pursuer_hist, axis=1),
         caught=caught,
         catch_time=t,
     )
@@ -85,11 +90,25 @@ def main():
     else:
         print(f"Target escaped (ran for {result.catch_time}s without capture)")
 
-    # plot
-    plt.plot(result.target_hist[:, 0], result.target_hist[:, 1], label="Target")
-    plt.plot(result.pursuer_hist[:, 0], result.pursuer_hist[:, 1], label="Pursuer")
-    plt.axis("equal")
-    plt.legend()
+    # plot trajectories alongside the closing distance over time
+    fig, (ax_traj, ax_dist) = plt.subplots(1, 2, figsize=(11, 5))
+
+    ax_traj.plot(result.target_hist[:, 0], result.target_hist[:, 1], label="Target")
+    ax_traj.plot(result.pursuer_hist[:, 0], result.pursuer_hist[:, 1], label="Pursuer")
+    ax_traj.set_title("Trajectories")
+    ax_traj.set_xlabel("x")
+    ax_traj.set_ylabel("y")
+    ax_traj.axis("equal")
+    ax_traj.legend()
+
+    ax_dist.plot(result.times, result.distances, color="tab:red")
+    ax_dist.axhline(SimConfig().catch_radius, color="gray", linestyle="--", label="catch radius")
+    ax_dist.set_title("Distance to target")
+    ax_dist.set_xlabel("time")
+    ax_dist.set_ylabel("distance")
+    ax_dist.legend()
+
+    fig.tight_layout()
     plt.show()
 
 
