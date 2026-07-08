@@ -1,5 +1,6 @@
 import argparse
 from dataclasses import dataclass
+from typing import Optional
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -15,7 +16,8 @@ class SimConfig:
 
     # strength of the target's random wandering (diffusion coefficient)
     brownian_scale: float = 0.6
-    seed: int = 0
+    # None draws a fresh random walk each run; set an int to reproduce one
+    seed: Optional[int] = None
 
     # "lead" aims ahead of the target; "pure" aims at its current position
     strategy: str = "lead"
@@ -111,7 +113,8 @@ def parse_args(argv=None) -> argparse.Namespace:
                         help="pursuer speed (v)")
     parser.add_argument("--brownian-scale", type=float, default=defaults.brownian_scale,
                         help="target random-walk diffusion coefficient")
-    parser.add_argument("--seed", type=int, default=defaults.seed, help="RNG seed")
+    parser.add_argument("--seed", type=int, default=defaults.seed,
+                        help="RNG seed; omit for a fresh random run each time")
 
     parser.add_argument("--save", metavar="PATH", default=None,
                         help="write the figure to PATH instead of only showing it")
