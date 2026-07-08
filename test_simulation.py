@@ -9,8 +9,9 @@ def test_pure_pursuit_matches_closed_form_capture_time():
     # up at speed u, the pursuer starts at distance d on the x-axis at speed
     # v > u and always aims directly at the target's current position. The
     # capture time has the closed form t = d * v / (v**2 - u**2), independent
-    # of our implementation. With d=30, v=2, u=1 that is exactly 20.
-    config = SimConfig(strategy="pure", brownian_scale=0.0, dt=0.001)
+    # of our implementation. With d=30, v=2, u=1 that is exactly 20. This is
+    # the classic passive-target curve, so fleeing and wander are disabled.
+    config = SimConfig(strategy="pure", brownian_scale=0.0, flee_gain=0.0, dt=0.001)
     result = simulate(config)
 
     assert result.caught

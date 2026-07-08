@@ -17,6 +17,9 @@ class SimConfig:
 
     # strength of the target's random wandering (diffusion coefficient)
     brownian_scale: float = 0.6
+    # how hard the target actively flees directly away from the pursuer.
+    # kept below (v - u) so the pursuer can still run it down.
+    flee_gain: float = 0.5
     # None draws a fresh random walk each run; set an int to reproduce one
     seed: Optional[int] = None
 
@@ -58,9 +61,13 @@ def step_states(config: SimConfig):
     yield t, T.copy(), P.copy()
 
     while np.linalg.norm(T - P) > config.catch_radius and t < config.max_time:
-        # target = upward drift + Brownian random walk. the sqrt(dt) factor is
-        # the proper Wiener increment so the wandering is resolution-independent.
-        T += T_vel * config.dt + config.brownian_scale * np.sqrt(config.dt) * rng.standard_normal(2)
+        # target motion = upward drift + a flee heuristic that pushes it
+        # directly away from the pursuer + a Brownian random walk. the sqrt(dt)
+        # factor is the proper Wiener increment (resolution-independent).
+        away = T - P
+        away /= np.linalg.norm(away)
+        target_vel = T_vel + config.flee_gain * away
+        T += target_vel * config.dt + config.brownian_scale * np.sqrt(config.dt) * rng.standard_normal(2)
 
         if config.strategy == "pure":
             # pure pursuit: always steer straight at the target's current spot
@@ -114,6 +121,8 @@ def parse_args(argv=None) -> argparse.Namespace:
                         help="pursuer speed (v)")
     parser.add_argument("--brownian-scale", type=float, default=defaults.brownian_scale,
                         help="target random-walk diffusion coefficient")
+    parser.add_argument("--flee-gain", type=float, default=defaults.flee_gain,
+                        help="how hard the target flees away from the pursuer (0 disables)")
     parser.add_argument("--seed", type=int, default=defaults.seed,
                         help="RNG seed; omit for a fresh random run each time")
 
@@ -139,6 +148,7 @@ def config_from_args(args: argparse.Namespace) -> SimConfig:
         u=args.target_speed,
         v=args.pursuer_speed,
         brownian_scale=args.brownian_scale,
+        flee_gain=args.flee_gain,
         seed=args.seed,
     )
 
