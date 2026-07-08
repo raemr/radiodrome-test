@@ -8,6 +8,9 @@ catch_radius = 0.05
 u = 1
 v = 2
 
+# target moves with constant velocity along +y
+T_vel = np.array([0.0, u])
+
 # initial positions
 
 T = np.array([0.0, 0.0])
@@ -21,14 +24,20 @@ times = [0.0]
 
 t = 0.0
 
-while (np.linalg.norm(T - P) > catch_radius): 
-    T[1] += u*dt 
-    P += v * (T - P)/np.linalg.norm(T-P) * dt 
+while (np.linalg.norm(T - P) > catch_radius):
+    T += T_vel * dt
+
+    # aim at where the target will be, not where it is now (lead pursuit).
+    # estimate time-to-intercept as range / pursuer speed, so the lead
+    # shrinks to zero as the pursuer closes in and capture stays guaranteed.
+    range_to_target = np.linalg.norm(T - P)
+    aim = T + T_vel * (range_to_target / v)
+    P += v * (aim - P)/np.linalg.norm(aim - P) * dt
 
     T_hist.append(T.copy())
     P_hist.append(P.copy())
-    
-    t += dt 
+
+    t += dt
 
 np.set_printoptions(suppress=True, precision=3)
 
