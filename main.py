@@ -17,6 +17,9 @@ class SimConfig:
     brownian_scale: float = 0.6
     seed: int = 0
 
+    # "lead" aims ahead of the target; "pure" aims at its current position
+    strategy: str = "lead"
+
     # initial positions
     target_start: tuple = (0.0, 0.0)
     pursuer_start: tuple = (30.0, 0.0)
@@ -56,11 +59,15 @@ def step_states(config: SimConfig):
         # the proper Wiener increment so the wandering is resolution-independent.
         T += T_vel * config.dt + config.brownian_scale * np.sqrt(config.dt) * rng.standard_normal(2)
 
-        # aim at where the target will be, not where it is now (lead pursuit).
-        # estimate time-to-intercept as range / pursuer speed, so the lead
-        # shrinks to zero as the pursuer closes in and capture stays guaranteed.
-        range_to_target = np.linalg.norm(T - P)
-        aim = T + T_vel * (range_to_target / config.v)
+        if config.strategy == "pure":
+            # pure pursuit: always steer straight at the target's current spot
+            aim = T
+        else:
+            # aim at where the target will be, not where it is now (lead pursuit).
+            # estimate time-to-intercept as range / pursuer speed, so the lead
+            # shrinks to zero as the pursuer closes in and capture stays guaranteed.
+            range_to_target = np.linalg.norm(T - P)
+            aim = T + T_vel * (range_to_target / config.v)
         P += config.v * (aim - P) / np.linalg.norm(aim - P) * config.dt
 
         t += config.dt
