@@ -1,3 +1,4 @@
+import argparse
 from dataclasses import dataclass
 
 import numpy as np
@@ -80,17 +81,41 @@ def simulate(config: SimConfig = SimConfig()) -> SimResult:
     )
 
 
-def main():
-    result = simulate()
+def parse_args(argv=None) -> argparse.Namespace:
+    defaults = SimConfig()
+    parser = argparse.ArgumentParser(description="Radiodrome pursuit-curve simulation.")
 
-    np.set_printoptions(suppress=True, precision=3)
-    if result.caught:
-        print(f"Caught at: {result.pursuer_hist[-1]}")
-        print(f"Time taken: {result.catch_time}")
-    else:
-        print(f"Target escaped (ran for {result.catch_time}s without capture)")
+    parser.add_argument("--dt", type=float, default=defaults.dt, help="integration timestep")
+    parser.add_argument("--catch-radius", type=float, default=defaults.catch_radius,
+                        help="capture distance")
+    parser.add_argument("--target-speed", type=float, default=defaults.u,
+                        help="target drift speed (u)")
+    parser.add_argument("--pursuer-speed", type=float, default=defaults.v,
+                        help="pursuer speed (v)")
+    parser.add_argument("--brownian-scale", type=float, default=defaults.brownian_scale,
+                        help="target random-walk diffusion coefficient")
+    parser.add_argument("--seed", type=int, default=defaults.seed, help="RNG seed")
 
-    # plot trajectories alongside the closing distance over time
+    parser.add_argument("--save", metavar="PATH", default=None,
+                        help="write the figure to PATH instead of only showing it")
+    parser.add_argument("--no-show", action="store_true",
+                        help="don't open an interactive window (useful with --save)")
+
+    return parser.parse_args(argv)
+
+
+def config_from_args(args: argparse.Namespace) -> SimConfig:
+    return SimConfig(
+        dt=args.dt,
+        catch_radius=args.catch_radius,
+        u=args.target_speed,
+        v=args.pursuer_speed,
+        brownian_scale=args.brownian_scale,
+        seed=args.seed,
+    )
+
+
+def make_figure(result: SimResult, config: SimConfig):
     fig, (ax_traj, ax_dist) = plt.subplots(1, 2, figsize=(11, 5))
 
     ax_traj.plot(result.target_hist[:, 0], result.target_hist[:, 1], label="Target")
@@ -102,14 +127,36 @@ def main():
     ax_traj.legend()
 
     ax_dist.plot(result.times, result.distances, color="tab:red")
-    ax_dist.axhline(SimConfig().catch_radius, color="gray", linestyle="--", label="catch radius")
+    ax_dist.axhline(config.catch_radius, color="gray", linestyle="--", label="catch radius")
     ax_dist.set_title("Distance to target")
     ax_dist.set_xlabel("time")
     ax_dist.set_ylabel("distance")
     ax_dist.legend()
 
     fig.tight_layout()
-    plt.show()
+    return fig
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    config = config_from_args(args)
+    result = simulate(config)
+
+    np.set_printoptions(suppress=True, precision=3)
+    if result.caught:
+        print(f"Caught at: {result.pursuer_hist[-1]}")
+        print(f"Time taken: {result.catch_time}")
+    else:
+        print(f"Target escaped (ran for {result.catch_time}s without capture)")
+
+    # plot trajectories alongside the closing distance over time
+    make_figure(result, config)
+
+    if args.save:
+        plt.savefig(args.save, dpi=120)
+        print(f"Saved figure to {args.save}")
+    if not args.no_show:
+        plt.show()
 
 
 if __name__ == "__main__":
