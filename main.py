@@ -4,6 +4,7 @@ from typing import Optional
 
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.animation import FuncAnimation
 
 
 @dataclass
@@ -164,66 +165,81 @@ def make_figure(result: SimResult, config: SimConfig):
     return fig
 
 
-def animate_live(config: SimConfig, fps: float = 60.0, frame_skip: int = 4) -> SimResult:
-    """Run the simulation while drawing it in real time so you can watch the
-    pursuit unfold. Redraws every `frame_skip` steps and paces the redraws at
-    `fps` frames per second, which is what actually slows the run down."""
-    plt.ion()
+def animate_live(config: SimConfig, fps: float = 60.0, frame_skip: int = 4):
+    """Play the pursuit back as a real-time animation so you can watch it
+    unfold. The run is computed up front (that part is fast) and then drawn
+    frame by frame via FuncAnimation, which drives the GUI event loop
+    reliably across backends - a manual plt.pause() loop does not repaint
+    dependably on the macOS backend. Returns (result, anim); keep a reference
+    to anim alive until the figure is shown or the animation is garbage
+    collected before it plays.
+    """
+    times, T_hist, P_hist = [], [], []
+    for t, T, P in step_states(config):
+        times.append(t)
+        T_hist.append(T)
+        P_hist.append(P)
+    result = _result_from_history(times, T_hist, P_hist, config)
+
+    target_hist = result.target_hist
+    pursuer_hist = result.pursuer_hist
+    times = result.times
+    dists = result.distances
+
     fig, (ax_traj, ax_dist) = plt.subplots(1, 2, figsize=(11, 5))
+
+    # fix the axis limits from the full run so the view doesn't jump around
+    all_x = np.concatenate([target_hist[:, 0], pursuer_hist[:, 0]])
+    all_y = np.concatenate([target_hist[:, 1], pursuer_hist[:, 1]])
+    pad_x = 0.05 * (all_x.max() - all_x.min() + 1e-9)
+    pad_y = 0.05 * (all_y.max() - all_y.min() + 1e-9)
+    ax_traj.set_xlim(all_x.min() - pad_x, all_x.max() + pad_x)
+    ax_traj.set_ylim(all_y.min() - pad_y, all_y.max() + pad_y)
+    ax_traj.set_aspect("equal")
+    ax_traj.set_title("Trajectories")
+    ax_traj.set_xlabel("x")
+    ax_traj.set_ylabel("y")
 
     target_line, = ax_traj.plot([], [], label="Target")
     pursuer_line, = ax_traj.plot([], [], label="Pursuer")
     target_dot, = ax_traj.plot([], [], "o", color=target_line.get_color())
     pursuer_dot, = ax_traj.plot([], [], "o", color=pursuer_line.get_color())
-    ax_traj.set_title("Trajectories")
-    ax_traj.set_xlabel("x")
-    ax_traj.set_ylabel("y")
-    ax_traj.axis("equal")
     ax_traj.legend()
 
-    dist_line, = ax_dist.plot([], [], color="tab:red")
+    ax_dist.set_xlim(0, times[-1] if times[-1] > 0 else 1.0)
+    ax_dist.set_ylim(0, dists.max() * 1.05 + 1e-9)
     ax_dist.axhline(config.catch_radius, color="gray", linestyle="--", label="catch radius")
     ax_dist.set_title("Distance to target")
     ax_dist.set_xlabel("time")
     ax_dist.set_ylabel("distance")
     ax_dist.legend()
 
-    times, T_hist, P_hist = [], [], []
-    txs, tys, pxs, pys, dists = [], [], [], [], []
-    pause = 1.0 / fps if fps > 0 else 0.001
+    dist_line, = ax_dist.plot([], [], color="tab:red")
 
-    for i, (t, T, P) in enumerate(step_states(config)):
-        times.append(t)
-        T_hist.append(T)
-        P_hist.append(P)
-        txs.append(T[0]); tys.append(T[1])
-        pxs.append(P[0]); pys.append(P[1])
-        dists.append(np.linalg.norm(T - P))
+    artists = (target_line, pursuer_line, target_dot, pursuer_dot, dist_line)
 
-        if i % frame_skip == 0:
-            target_line.set_data(txs, tys)
-            pursuer_line.set_data(pxs, pys)
-            target_dot.set_data([T[0]], [T[1]])
-            pursuer_dot.set_data([P[0]], [P[1]])
-            dist_line.set_data(times, dists)
-            for ax in (ax_traj, ax_dist):
-                ax.relim()
-                ax.autoscale_view()
-            plt.pause(pause)
+    # one frame every `frame_skip` steps, always ending on the final step
+    frames = list(range(0, len(times), max(1, frame_skip)))
+    if frames[-1] != len(times) - 1:
+        frames.append(len(times) - 1)
 
-    # make sure the very last frame is drawn
-    target_line.set_data(txs, tys)
-    pursuer_line.set_data(pxs, pys)
-    target_dot.set_data([txs[-1]], [tys[-1]])
-    pursuer_dot.set_data([pxs[-1]], [pys[-1]])
-    dist_line.set_data(times, dists)
-    for ax in (ax_traj, ax_dist):
-        ax.relim()
-        ax.autoscale_view()
-    fig.canvas.draw_idle()
-    plt.ioff()
+    def draw_frame(k):
+        target_line.set_data(target_hist[:k + 1, 0], target_hist[:k + 1, 1])
+        pursuer_line.set_data(pursuer_hist[:k + 1, 0], pursuer_hist[:k + 1, 1])
+        target_dot.set_data([target_hist[k, 0]], [target_hist[k, 1]])
+        pursuer_dot.set_data([pursuer_hist[k, 0]], [pursuer_hist[k, 1]])
+        dist_line.set_data(times[:k + 1], dists[:k + 1])
+        return artists
 
-    return _result_from_history(times, T_hist, P_hist, config)
+    interval = 1000.0 / fps if fps > 0 else 20.0
+    anim = FuncAnimation(fig, draw_frame, frames=frames, interval=interval,
+                         blit=False, repeat=False)
+
+    # leave the figure showing the completed run so a savefig captures it all
+    draw_frame(len(times) - 1)
+    fig.tight_layout()
+
+    return result, anim
 
 
 def print_stats(result: SimResult):
@@ -239,9 +255,10 @@ def main(argv=None):
     args = parse_args(argv)
     config = config_from_args(args)
 
+    # keep a reference to any animation alive until plt.show() runs
+    anim = None
     if args.live:
-        # the animation draws as it computes, so the figure already exists
-        result = animate_live(config, fps=args.fps, frame_skip=args.frame_skip)
+        result, anim = animate_live(config, fps=args.fps, frame_skip=args.frame_skip)
         print_stats(result)
     else:
         result = simulate(config)
@@ -254,6 +271,8 @@ def main(argv=None):
         print(f"Saved figure to {args.save}")
     if not args.no_show:
         plt.show()
+
+    return anim
 
 
 if __name__ == "__main__":
